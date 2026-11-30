@@ -188,9 +188,38 @@ de agosto, correctamente y sin contarse dos veces.
 seguiría arrancando en septiembre y mostraría los dos meses sumados.
 
 Por eso, **al cerrar cada mes hay que actualizar esa fila a mano en Supabase**
-(la app nunca la escribe): ponerle el nuevo corte, o dejarla en `NULL` para que
-aplique la regla automática (el mes anterior sigue vivo hasta las 13:00 del
-primer día hábil del mes nuevo).
+(la app nunca la escribe): ponerle el nuevo corte.
+
+#### La hora del corte (regla de Dirección) 🕚
+
+> **Primer día hábil del mes nuevo, 11:00 AM hora de CDMX.**
+
+Son las 11:00 de CDMX **y no las 10:00** por una razón concreta, en palabras de
+Isaac: *"hay oficinas con una hora menos"*. Chihuahua y Juárez corren en
+`America/Ciudad_Juarez`, que desde que México quitó el horario de verano quedó
+una hora atrás de CDMX. Con el corte a las 11:00 de CDMX, allá son las 10:00 —
+todas las oficinas alcanzan a capturar sus rezagadas en horario de oficina.
+
+Entonces `forzado_desde` se escribe en UTC como el primer día hábil + 17:00Z
+(11:00 CDMX = 17:00 UTC con CST):
+
+```sql
+-- cierre de noviembre: primer día hábil de diciembre = martes 1
+update cierre_manual set forzado_desde = '2026-12-01 17:00:00+00' where id=1;
+```
+
+Precedente: el cierre de octubre se puso en `2026-11-02 11:00 CDMX` (el 1 de
+noviembre cayó domingo), y así quedó.
+
+⚠️ **La función no concuerda con la regla.** Si `forzado_desde` queda en `NULL`,
+`inicio_mes_efectivo()` aplica su propio respaldo con **13:00**, no 11:00. En la
+práctica nunca se usa porque el corte siempre se escribe a mano, pero si algún
+día se limpia esa fila, el mes vivo arrancaría dos horas tarde. Está pendiente
+alinear ese `interval '13 hours'` a 11.
+
+⚠️ **El mes lo cierra Isaac, no el calendario.** *"Si hasta que yo te diga
+cerramos mes, cerramos."* Llegar al primer día hábil no autoriza nada: se
+espera su palabra.
 
 ### Por qué el acumulado no se suma desde `.t`
 

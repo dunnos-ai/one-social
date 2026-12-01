@@ -138,31 +138,68 @@ para que un gerente las apruebe.
 
 ## Cerrar un mes (checklist)
 
-Cuando un mes termina y sus totales entran a `monthly_totals_closed`,
-`monthly_plan_totals_closed` y `office_monthly_totals_closed`, hay que agregar
-esa clave de mes **en todos estos lugares del `index.html`**. Olvidar uno solo
-descuadra los acumulados — ya pasó con agosto:
+Son cinco pasos, en este orden. Los tres primeros son en Supabase y el cuarto
+en el repo.
 
-Búscalos con `grep -n "'ene','feb'\|ene:mm.ene\|ene:0,feb:0" index.html`:
+**1. Congelar el mes en las tres tablas.** Desde `enrollments`, con la ventana
+exacta del mes (del corte anterior al nuevo) y sólo `validada` y `pendiente_gg`:
 
-1. `const MESES_KEY` y `const MESES_LBL` — la lista maestra y su etiqueta visible.
-2. El `reps.push({...})` que arma cada representante (`ene:mm.ene||0, …`).
-3. Los cinco `personal:{…}` de sup, gc, distrital, divisional y regional.
-4. El inicializador de `OFFICE_MONTHLY_DIRECT`.
-5. Los cuatro `MKEYS` / `MK` locales que recorren los meses: el rollup de sup y gc,
-   `historicoDistritalHTML`, `repEntriesConPersonal` y `officeCategoryList`.
-6. `maxMonthOf` — la lista suelta que busca el mejor mes.
+```sql
+with nov as (
+  select profile_id, office_id, plan, cantidad from enrollments
+  where created_at >= '<corte anterior>' and created_at < '<corte nuevo>'
+    and estado in ('validada','pendiente_gg')
+)
+-- monthly_totals_closed      (profile_id, month, total)
+-- monthly_plan_totals_closed (profile_id, month, plan, cantidad, office_id)
+-- office_monthly_totals_closed (office_id, month, total)  <- las 18, con 0 si no vendieron
+```
+
+Las tres sumas tienen que dar **el mismo número**. Si no, falta un grupo.
+
+**2. Mover `cierre_manual.forzado_desde`** al corte nuevo (ver la hora abajo).
+
+**3. Reconstruir `t3_count` / `t5_count` / `t10_count`.** ⚠️ **Nada en la app los
+escribe** — ni un trigger, ni la app, ni pg_cron. Si no se corren a mano, Top
+Performer, Influencer y Closer se quedan congelados en el mes anterior.
+
+Regla, fijada en el cierre de noviembre: por cada mes cerrado se rankea a
+**toda la red** (`monthly_totals_closed`, no sólo representantes) con
+`rank() over (order by total desc, na desc, …, nf desc)` — el mismo desempate
+por plan que todo lo demás — y se cuentan los meses en que la persona quedó en
+posición ≤3, ≤5 y ≤10. Se recalculan **todos los meses de cero**, no sólo el
+nuevo.
+
+```sql
+-- el cálculo completo quedó en el historial del cierre de noviembre
+update profiles pr set t3_count=n.t3, t5_count=n.t5, t10_count=n.t10
+from nuevo n where pr.id=n.profile_id and (pr.t3_count<>n.t3 or …);
+```
+
+**Antes de aplicarlo, medir a quién le QUITA una insignia** (cruzar de ≥3 a <3).
+Quitarle a alguien algo que ya vio en su perfil no se hace sin avisar a
+Dirección. En noviembre el rebuild no le quitó nada a nadie y destapó una
+Top Performer que el cálculo viejo tenía mal contada.
+
+**4. Agregar el mes a `MESES_CERRADOS`** en `index.html` — **una sola línea**.
+Antes esto estaba copiado en seis lugares y había que acordarse de los seis;
+ya no. También el rango de `insignias.html` ("Suman tus inscripciones de
+Enero–_mes_ …"), que sí sigue escrito a mano.
 
 **No** toques el `['ene',…,'jun']` de `eneJunOf`: ese es el Viaje de Campeones,
-que por definición sólo cuenta enero–junio. Tampoco las listas de 12 meses.
+que por definición sólo cuenta enero–junio. Tampoco las listas de 12 meses
+(`MESES_ORD`, `MESES_TODAS`).
 
-Después de agregarlo, comprobar la regla de oro:
+**5. Subir versión** (`APP_VERSION` y `version.txt` al mismo
+`date -u +%Y%m%d%H%M`) y desplegar.
+
+Después, comprobar la regla de oro:
 
 > **El acumulado de cualquier renglón tiene que ser igual a la suma de sus
 > columnas de meses.** Si no cuadra, falta un mes en alguno de esos lugares.
 
-Y actualizar el rango que anuncia `insignias.html` ("Suman tus inscripciones de
-Enero–_mes_ …").
+Y ojo con el `ANUNCIO` de Dirección: su `hasta` lo retira solo, así que al
+cerrar mes la pantalla se queda sin anuncio hasta que se ponga uno nuevo.
 
 ### El corte del mes: `cierre_manual` ⚠️
 

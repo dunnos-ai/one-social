@@ -1348,7 +1348,7 @@ const MES_ACTUAL = (()=>{
   const L = {ene:'Enero',feb:'Febrero',mar:'Marzo',abr:'Abril',may:'Mayo',jun:'Junio',jul:'Julio',ago:'Agosto',sep:'Septiembre',oct:'Octubre',nov:'Noviembre',dic:'Diciembre'};
   return L[sig] + ' ' + anio;
 })();
-const APP_VERSION = '202612012048'; // se actualiza en cada despliegue — usada para forzar refresco automático
+const APP_VERSION = '202612042204'; // se actualiza en cada despliegue — usada para forzar refresco automático
 
 const BADGES_DEF = [
   {id:'garantia', ico:'target', col:'var(--verde)', name:'Garantía', cond:(p)=> p.maxMonth >= GARANTIA},
@@ -3204,9 +3204,16 @@ function redRankingOficinasHTML(){
   // de lo que de verdad llegó, no del puesto: si viene más de lo propio, es un ranking de
   // oficinas, no "tu oficina".
   const esTodas = ME.role==='general' || list.length > misOficinas.length;
+  // Marcar "📍 tuya" sólo cuando de verdad separa unas oficinas de otras. Dirección y
+  // fundadores son dueños de TODA la red: marcarles cada renglón dejaba la lista entera
+  // en verde oscuro y no distinguía nada. Lo mismo si alguien cubre todas las que ve.
+  const dueñoDeTodo = ME.role==='general' || ME.role==='fundador';
+  const marcaPropias = !dueñoDeTodo && misOficinas.length > 0 && misOficinas.length < list.length;
   const maxTotal = Math.max(1, ...list.map(r=>r.total));
-  const rows = list.slice(0,18).map(r=>{
-    const esMia = misOficinas.includes(norm(r.oficina));
+  // Sin tope: antes decía slice(0,18), que era "todas" cuando había 18 oficinas. Al abrir
+  // Torreón Fresno la número 19 dejó de salir.
+  const rows = list.map(r=>{
+    const esMia = marcaPropias && misOficinas.includes(norm(r.oficina));
     const pct = Math.max(4, Math.round(r.total/maxTotal*100));
     const cls = r.posicion===1?'mc1':r.posicion===2?'mc2':r.posicion===3?'mc3':'mcn';
     return `<div class="office-rank-row ${esMia?'is-you':''}">
@@ -3217,7 +3224,7 @@ function redRankingOficinasHTML(){
       </div>
     </div>`;
   }).join('');
-  const miPos = list.find(r=>misOficinas.includes(norm(r.oficina)));
+  const miPos = marcaPropias ? list.find(r=>misOficinas.includes(norm(r.oficina))) : null;
   const label = esTodas ? 'Ranking de Oficinas · En vivo' : (misOficinas.length>1 ? 'Tus oficinas en el ranking · En vivo' : 'Tu oficina en el ranking · En vivo');
   return `<div class="card rival-card">
     ${cLbl('trophy','var(--gold)',label)}

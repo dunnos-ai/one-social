@@ -624,15 +624,39 @@ Reglas que el helper respeta y que no hay que romper:
   antes; si se quiere cambiar hay que usar `findAnyPersonData()` y avisar que de pronto
   aparecerán insignias nuevas para los líderes.
 
-### Lo que todavía no hace
+### Los clubes ya se detectan en el servidor
 
-El registro corre **en la sesión de cada quien** (la política de `feed_badge_events`
-exige `profile_id = my_profile_id()`), y `detectNewBadges()` sólo reporta lo que cambia
-**entre dos renders de la misma sesión**. O sea: si alguien cruza su club mientras no
-tiene la app abierta, no se anuncia. Arreglarlo de verdad pide detección en el servidor
-(un trigger sobre `enrollments`) más un respaldo silencioso de lo ya ganado — si no, el
-primer render tras el cambio anunciaría de golpe todas las insignias viejas de 295
-personas.
+El registro del navegador corre **en la sesión de cada quien** (la política de
+`feed_badge_events` exige `profile_id = my_profile_id()`) y `detectNewBadges()` sólo
+reporta lo que cambia **entre dos renders de la misma sesión**. Quien cruzaba su club con
+la app cerrada no se anunciaba nunca: le pasó a Andoni Vázquez con el Club 100 el 15 de
+diciembre de 2026 y hubo que insertarle la fila a mano.
+
+Desde entonces los clubes se detectan en la base, con el trigger
+`trg_registrar_clubs` sobre `enrollments` (`after insert or update of estado`):
+
+- `total_personal_para_clubs(profile)` repite **la misma cuenta que la app** — suma de
+  meses cerrados, no `base_total_ej`, más el mes en vivo por `cantidad`, con los estados
+  `validada` y `pendiente_gg` y el corte de `inicio_mes_efectivo()`. Si algún día cambia
+  la regla de la app, hay que cambiarla **en los dos lados** o el Feed anuncia clubes
+  falsos.
+- `clubs_ganados(profile)` devuelve los clubes que esa cuenta ya alcanza.
+- El trigger ignora lo que todavía no cuenta (`pendiente`, `aprobado_sup`, `rechazada`) y
+  al rol `general`, que tiene todas por decreto.
+- `UNIQUE (profile_id, badge_id)` hace que cada insignia se registre una sola vez, así que
+  un club nunca se "re-anuncia" ni se pierde al rechazarse una venta posterior.
+
+El **respaldo** de lo ya ganado se insertó antes del trigger, fechado el **1 de enero a
+propósito** y no con `now()`: el Feed lee los 1000 eventos más recientes por fecha, así
+que los viejos quedan hasta abajo como historia en vez de tapar lo de hoy. No se pudo
+fechar cada club el día real en que se cruzó porque **`enrollments` no guarda el año
+completo** — los meses viejos entraron como agregado en `monthly_totals_closed`, y 241 de
+308 personas no cuadran contra sus filas crudas.
+
+**Sólo los clubes.** Top 10, Podio, Viaje, Top Performer, Influencer, Closer, Racha, Doble
+Dígito y Líder siguen dependiendo de la sesión: cambian sin que entre una inscripción
+(por rankings, por el mes en vivo o por el puesto), así que un trigger sobre `enrollments`
+no es su lugar.
 
 ## Anuncios de Dirección
 

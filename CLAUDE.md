@@ -266,6 +266,32 @@ gerentes comerciales, porque además pasa por sus supervisores). Por eso
 `totalesPorMes()` calcula el acumulado sumando las columnas de meses ya
 resueltas, y nunca los `.t` de los líderes. No volver a sumar `.t` ahí.
 
+### Las tres pestañas del ranking miden cosas distintas
+
+En la pantalla de Ranking conviven tres periodos y es fácil confundirlos:
+
+| Pestaña | Qué mide | De dónde sale |
+|---|---|---|
+| 🔴 **En vivo** | sólo el mes en curso | `ranking_categoria_vivo` (RPC) |
+| 📅 **Año completo** | lo cerrado **más** el mes en curso | `listaAnual()` — combina las dos |
+| **Acum.** | sólo lo cerrado, hasta el último corte | `kpiRanking(cat,'total')` |
+
+"Año completo" se agregó porque **no existía ninguna vista con el año real**: "Acum."
+corta en el último cierre y "En vivo" sólo mide el mes, así que nadie podía ver su
+acumulado verdadero en un ranking aunque la escalera de clubes y las insignias sí se
+calculan así (`baseTotal + liveMonth`). Es la misma suma que `total_personal_para_clubs()`
+hace en la base.
+
+Dos cuidados en `listaAnual()`:
+
+- **Une las dos listas, no sólo suma.** Quien se dio de alta este mes no tiene renglón
+  cerrado; si sólo se recorriera la lista cerrada, desaparecería del ranking justo el mes
+  en que más importa que se vea.
+- **El desempate por plan usa `planHist`, que sólo trae los meses cerrados.** El RPC del
+  mes en vivo calcula `na..nf` pero no los devuelve, así que en un empate exacto el orden
+  puede no reflejar los planes de este mes. Para arreglarlo hay que exponer esas columnas
+  en `ranking_categoria_vivo`.
+
 ## Qué es público y qué es anónimo
 
 Dos cosas distintas que se confunden fácil:

@@ -353,6 +353,12 @@ html,body{margin:0;padding:0;height:100%;height:100dvh;overflow:hidden;overscrol
 .wp-time{color:var(--t3);font-family:var(--fm);font-size:10px;font-weight:400;}
 .wp-del{margin-left:auto;color:var(--coral);cursor:pointer;font-size:12px;}
 .wp-text{font-size:14px;color:var(--t2);line-height:1.55;white-space:pre-wrap;word-break:break-word;}
+.wp-media{display:block;width:100%;max-height:72vh;border-radius:14px;background:#000;margin:6px 0 10px;object-fit:contain;}
+.feed-media{display:block;width:100%;max-height:60vh;border-radius:12px;background:#000;margin:8px 0 4px;object-fit:contain;}
+.wall-attach{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:var(--s2);color:var(--t2);font-size:12.5px;font-weight:600;cursor:pointer;}
+.wall-attach.on{border-color:var(--mint);color:var(--mint);}
+.wall-left{display:flex;align-items:center;gap:10px;min-width:0;}
+.wall-file-name{font-family:var(--fm);font-size:10.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px;}
 
 /* ══ REDES SOCIALES EN PERFIL ══ */
 .social-row{position:relative;display:flex;gap:9px;justify-content:center;margin-bottom:16px;}
@@ -1348,7 +1354,7 @@ const MES_ACTUAL = (()=>{
   const L = {ene:'Enero',feb:'Febrero',mar:'Marzo',abr:'Abril',may:'Mayo',jun:'Junio',jul:'Julio',ago:'Agosto',sep:'Septiembre',oct:'Octubre',nov:'Noviembre',dic:'Diciembre'};
   return L[sig] + ' ' + anio;
 })();
-const APP_VERSION = '202612152244'; // se actualiza en cada despliegue — usada para forzar refresco automático
+const APP_VERSION = '202612170109'; // se actualiza en cada despliegue — usada para forzar refresco automático
 
 const BADGES_DEF = [
   {id:'garantia', ico:'target', col:'var(--verde)', name:'Garantía', cond:(p)=> p.maxMonth >= GARANTIA},
@@ -1680,11 +1686,12 @@ async function loadSocial(){
     status: f.status, ts: new Date(f.created_at).getTime()
   }));
 
-  const { data: wp, error: e2 } = await sb.from('wall_posts').select('id,perfil_dueno_id,autor_id,texto,created_at').order('created_at',{ascending:false}).limit(2000);
+  const { data: wp, error: e2 } = await sb.from('wall_posts').select('id,perfil_dueno_id,autor_id,texto,created_at,media_url,media_type').order('created_at',{ascending:false}).limit(2000);
   if(e2){ console.error('wall_posts', e2); MURO = []; }
   else MURO = (wp||[]).map(p=>({
     id: p.id, perfilDueno: PROFILE_NAME_BY_ID[p.perfil_dueno_id]||'', autor: PROFILE_NAME_BY_ID[p.autor_id]||'',
-    texto: p.texto, ts: new Date(p.created_at).getTime()
+    texto: p.texto, ts: new Date(p.created_at).getTime(),
+    mediaUrl: p.media_url || null, mediaType: p.media_type || null
   }));
 
   const { data: br, error: e3 } = await sb.from('badge_requests').select('id,profile_id,badge_id,status,nota,requested_at,reviewed_at');
@@ -1703,7 +1710,7 @@ async function loadSocial(){
 
   // Feed combinado: publicaciones del muro + insignias ganadas (automáticas y aprobadas manualmente)
   FEED_ITEMS = [];
-  MURO.forEach(p=> FEED_ITEMS.push({tipo:'post', nombre:p.autor, perfilDueno:p.perfilDueno, texto:p.texto, ts:p.ts}));
+  MURO.forEach(p=> FEED_ITEMS.push({tipo:'post', nombre:p.autor, perfilDueno:p.perfilDueno, texto:p.texto, ts:p.ts, mediaUrl:p.mediaUrl, mediaType:p.mediaType}));
   (fbe||[]).forEach(r=>{
     const nombre = PROFILE_NAME_BY_ID[r.profile_id];
     const badge = BADGES_DEF.find(b=>b.id===r.badge_id);
@@ -1897,19 +1904,73 @@ function myIncomingRequests(){
 function wallPosts(perfilDueno){
   return MURO.filter(p=>p.perfilDueno===perfilDueno).sort((a,b)=>b.ts-a.ts);
 }
-async function postToWall(perfilDueno, texto){
+// ── Videos e imágenes en el muro ─────────────────────────────────────────────
+// Los archivos viven en el bucket público 'muro' de Supabase Storage, cada quien en
+// su carpeta (su auth.uid): la política de storage sólo deja subir y borrar ahí.
+// La URL se valida contra MEDIA_PREFIX antes de pintarla, y la base tiene el mismo
+// candado (wall_posts_media_url_chk), así que un post no puede apuntar a otro sitio.
+const MEDIA_PREFIX = SUPABASE_URL + '/storage/v1/object/public/muro/';
+const MEDIA_MAX_MB = 50;
+let WALL_FILE = null;
+function mediaSegura(url){
+  return typeof url==='string' && url.startsWith(MEDIA_PREFIX) && /^[A-Za-z0-9._\-\/]+$/.test(url.slice(MEDIA_PREFIX.length));
+}
+function mediaHTML(url, tipo, cls){
+  if(!mediaSegura(url)) return '';
+  if(tipo==='video') return `<video class="${cls}" src="${url}" controls playsinline preload="metadata" onclick="event.stopPropagation()"></video>`;
+  if(tipo==='imagen') return `<img class="${cls}" src="${url}" loading="lazy" alt="">`;
+  return '';
+}
+function pickWallFile(input){
+  const f = input.files && input.files[0];
+  WALL_FILE = null;
+  const nameEl = document.getElementById('wallFileName');
+  const btn = document.getElementById('wallAttachBtn');
+  if(!f){ if(nameEl) nameEl.textContent=''; if(btn) btn.classList.remove('on'); return; }
+  const esVideo = f.type.startsWith('video/'), esImg = f.type.startsWith('image/');
+  if(!esVideo && !esImg){ showToast('Sólo videos o imágenes'); input.value=''; return; }
+  if(f.size > MEDIA_MAX_MB*1024*1024){ showToast(`El archivo pasa de ${MEDIA_MAX_MB} MB`); input.value=''; return; }
+  WALL_FILE = f;
+  if(nameEl) nameEl.textContent = f.name;
+  if(btn) btn.classList.add('on');
+}
+async function subirMediaMuro(file){
+  const { data: ses } = await sb.auth.getSession();
+  const uid = ses && ses.session && ses.session.user && ses.session.user.id;
+  if(!uid) throw new Error('Sesión vencida, vuelve a entrar');
+  const ext = ((file.name.split('.').pop()||'').toLowerCase().replace(/[^a-z0-9]/g,'')) || (file.type.startsWith('video/')?'mp4':'jpg');
+  const path = `${uid}/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
+  const { error } = await sb.storage.from('muro').upload(path, file, { contentType: file.type, upsert: false });
+  if(error) throw error;
+  return { url: MEDIA_PREFIX + path, tipo: file.type.startsWith('video/') ? 'video' : 'imagen' };
+}
+async function postToWall(perfilDueno, texto, file){
   texto = (texto||'').trim().slice(0, POST_MAXLEN);
-  if(!texto) return;
+  if(!texto && !file) return;
+  let media = null;
+  if(file){
+    showToast('Subiendo '+(file.type.startsWith('video/')?'video':'imagen')+'…');
+    try { media = await subirMediaMuro(file); }
+    catch(e){ showToast('❌ '+(e.message||e)); return; }
+  }
   const { error } = await sb.from('wall_posts').insert({
-    perfil_dueno_id: profileIdByName(perfilDueno), autor_id: ME.data.id, texto
+    perfil_dueno_id: profileIdByName(perfilDueno), autor_id: ME.data.id, texto,
+    media_url: media ? media.url : null, media_type: media ? media.tipo : null
   });
   if(error){ showToast('❌ '+error.message); return; }
+  WALL_FILE = null;
   await loadSocial();
   renderProfile(perfilDueno);
 }
 async function deletePost(id){
+  const post = MURO.find(p=>p.id===id);
   const { error } = await sb.from('wall_posts').delete().eq('id', id);
   if(error){ showToast('❌ '+error.message); return; }
+  // Borra el archivo si es suyo (la política de storage sólo deja borrar la carpeta propia;
+  // si lo subió otra persona en tu muro, el archivo se queda pero ya nadie lo enlaza).
+  if(post && mediaSegura(post.mediaUrl)){
+    try { await sb.storage.from('muro').remove([post.mediaUrl.slice(MEDIA_PREFIX.length)]); } catch(e){}
+  }
   await loadSocial();
   renderProfile(PROFILE_TARGET);
 }
@@ -1977,8 +2038,11 @@ function updateWallCounter(){
 }
 async function submitWallPost(name){
   const ta = document.getElementById('wallInput');
-  if(!ta || !ta.value.trim()) return;
-  await postToWall(name, ta.value);
+  if(!ta || (!ta.value.trim() && !WALL_FILE)) return;
+  const btn = document.getElementById('wallPostBtn');
+  if(btn){ btn.disabled = true; btn.textContent = 'Publicando…'; }
+  await postToWall(name, ta.value, WALL_FILE);
+  if(btn && document.body.contains(btn)){ btn.disabled = false; btn.textContent = 'Publicar'; }
 }
 
 function socialUrl(net, handle){
@@ -2122,7 +2186,7 @@ function renderProfile(name){
       <div class="profile-tab-panel" id="panelMuro">
         <div class="wall-composer" style="margin-top:14px">
           <textarea id="wallInput" maxlength="${POST_MAXLEN}" placeholder="${isMe ? '¿Qué tienes en mente hoy?' : 'Escribe algo en el muro de '+escapeHTML(name.split(' ')[0])+'...'}" oninput="updateWallCounter()"></textarea>
-          <div class="wall-row"><div class="wall-counter" id="wallCounter">${POST_MAXLEN}</div><button class="wall-post-btn" onclick='submitWallPost(${nameJson})'>Publicar</button></div>
+          <div class="wall-row"><div class="wall-left"><label class="wall-attach" id="wallAttachBtn">🎬 Video / foto<input type="file" accept="video/*,image/*" style="display:none" onchange="pickWallFile(this)"></label><span class="wall-file-name" id="wallFileName"></span><div class="wall-counter" id="wallCounter">${POST_MAXLEN}</div></div><button class="wall-post-btn" id="wallPostBtn" onclick='submitWallPost(${nameJson})'>Publicar</button></div>
         </div>
         <div class="wall-posts">
           ${posts.length ? posts.map(p=>`<div class="wall-post one-post-card">
@@ -2131,7 +2195,8 @@ function renderProfile(name){
               <b class="wp-author-name" style="cursor:pointer" onclick='openProfile(${JSON.stringify(p.autor)})'>${escapeHTML(p.autor)}</b>
               <span class="wp-time">${timeAgo(p.ts)}</span>${(isMe)?`<span class="wp-del" onclick="deletePost('${p.id}')">✕</span>`:''}
             </div>
-            <div class="wp-text">${escapeHTML(p.texto)}</div>
+            ${p.texto ? `<div class="wp-text">${escapeHTML(p.texto)}</div>` : ''}
+            ${mediaHTML(p.mediaUrl, p.mediaType, 'wp-media')}
             <div class="wp-brand">ONE · Zona Uno</div>
           </div>`).join('') : `<div class="empty-state">${eIco('inbox')}Sin publicaciones todavía</div>`}
         </div>
@@ -5102,7 +5167,8 @@ function renderFeed(){
     return `<div class="feed-item" data-fk="${feedItemKey(it)}" onclick="openProfile('${it.perfilDueno.replace(/'/g,"\\'")}')" style="cursor:pointer;animation-delay:${Math.min(i,10)*45}ms">
       <div class="feed-ico" style="color:var(--rosa)">${ico('edit','currentColor',15)}</div>
       <div class="feed-body">
-        <div class="feed-text"><b>${it.nombre}</b>${esPropio?'':' escribió en el muro de <b>'+it.perfilDueno+'</b>'}: “${escapeHTML(it.texto)}”${nuevoChip}</div>
+        <div class="feed-text"><b>${it.nombre}</b>${esPropio?'':' escribió en el muro de <b>'+it.perfilDueno+'</b>'}${it.texto ? ': “'+escapeHTML(it.texto)+'”' : (it.mediaType==='video' ? ' publicó un video' : ' publicó una foto')}${nuevoChip}</div>
+        ${mediaHTML(it.mediaUrl, it.mediaType, 'feed-media')}
         <div class="feed-time">${timeStr}</div>
       </div>
     </div>`;

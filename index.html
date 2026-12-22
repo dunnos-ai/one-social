@@ -597,6 +597,15 @@ html,body{margin:0;padding:0;height:100%;height:100dvh;overflow:hidden;overscrol
 .anuncio{position:relative;display:flex;gap:13px;align-items:flex-start;padding:15px 16px 15px 18px;border-radius:17px;margin-bottom:14px;background:var(--s2);border:1px solid var(--line);border-left:3px solid var(--anc);overflow:hidden;animation:anuncioIn .55s cubic-bezier(.16,1,.3,1) both;}
 .anuncio::before{content:'';position:absolute;left:0;top:0;bottom:0;width:140px;background:radial-gradient(ellipse at left center, var(--anc), transparent 72%);opacity:.11;pointer-events:none;}
 @keyframes anuncioIn{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+/* Con imagen, la tarjeta deja de ser un renglón y se vuelve portada: la foto arriba, el
+   texto debajo. El resplandor lateral se apaga porque encima de la imagen sólo la ensucia. */
+.anuncio.con-portada{flex-direction:column;gap:0;padding:0;align-items:stretch;}
+.anuncio.con-portada::before{display:none;}
+.anuncio-portada{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;max-width:100%;background:var(--s3);}
+.anuncio-fila{display:flex;gap:13px;align-items:flex-start;padding:15px 16px 15px 18px;}
+/* Sin imagen el envoltorio desaparece del layout, así el anuncio de siempre
+   conserva exactamente la misma caja de flex que tenía antes. */
+.anuncio-fila-suelta{display:contents;}
 .anuncio-ico{width:42px;height:42px;border-radius:14px;background:var(--s3);display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--anc);position:relative;}
 .anuncio-body{flex:1;min-width:0;position:relative;}
 .anuncio-kicker{font-family:var(--fm);font-size:9px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:var(--anc);margin-bottom:4px;}
@@ -1348,7 +1357,7 @@ const MES_ACTUAL = (()=>{
   const L = {ene:'Enero',feb:'Febrero',mar:'Marzo',abr:'Abril',may:'Mayo',jun:'Junio',jul:'Julio',ago:'Agosto',sep:'Septiembre',oct:'Octubre',nov:'Noviembre',dic:'Diciembre'};
   return L[sig] + ' ' + anio;
 })();
-const APP_VERSION = '202612200520'; // se actualiza en cada despliegue — usada para forzar refresco automático
+const APP_VERSION = '202612222335'; // se actualiza en cada despliegue — usada para forzar refresco automático
 
 const BADGES_DEF = [
   {id:'garantia', ico:'target', col:'var(--verde)', name:'Garantía', cond:(p)=> p.maxMonth >= GARANTIA},
@@ -1401,14 +1410,19 @@ function insigniasDe(name){
 // color e icono son llaves, no CSS: se traducen abajo, así nunca entra estilo crudo al HTML.
 const ANUNCIO = {
   activo: true,
-  icono:  'medal',
-  color:  'gold',
-  kicker: 'Dos el mismo día',
-  titulo: 'Braulio Berdeja y Emilio Cruz entran al Club 100',
-  cuerpo: 'Cruzaron las 100 del año con doce minutos de diferencia, el 19 de diciembre. Braulio llegó desde Chihuahua Cafetales con el mejor diciembre de toda la red: 14 inscripciones en lo que va del mes, y 101 en el año. Emilio llegó desde Juárez Campos Elíseos con 100 justas, dirigiendo equipo y vendiendo al mismo tiempo. Con ellos el Club 100 ya son cuatro: Mar Fernández, Andoni Vázquez y los dos. Y Mar va en 118 — a dos del Club Oro.',
-  hasta:  '2027-01-11',   // después de esta fecha se apaga solo
+  icono:  'gem',
+  color:  'amber',
+  kicker: 'Primera de la historia',
+  titulo: 'Mar Fernández entra al Club Oro',
+  cuerpo: 'Cerró sus 120 del año y es la primera persona de toda la red en llegar al Club Oro. Empezó el año vendiendo, hoy dirige equipo en Torreón Fresno, y aun así lleva 13 inscripciones propias en diciembre. Nadie más ha pasado de 101. Y el Club 100 sigue creciendo: Andoni Vázquez, Braulio Berdeja y Emilio Cruz están dentro.',
+  imagen: 'anuncio-club-oro.jpg',
+  imagenAlt: 'Felicidades Mar Fernández, Club Oro, 120 inscripciones en el año',
+  hasta:  '2027-01-18',   // después de esta fecha se apaga solo
 };
 const ANUNCIO_COLORES = {
+  // OJO: 'gold' es un alias viejo y --gold apunta a --acid, o sea VERDE. Para un acento
+  // dorado de verdad (Club Oro) hay que usar 'amber', que sí es ámbar en los dos temas.
+  amber:'var(--amber)',
   gold:'var(--gold)', mint:'var(--mint)', verde:'var(--verde)', azul:'var(--azul)',
   rosa:'var(--rosa)', morado:'var(--morado)', terracota:'var(--terracota)'
 };
@@ -1432,14 +1446,22 @@ function anuncioHTML(){
   if(!a || !a.activo) return '';
   if(a.hasta && Date.now() > new Date(a.hasta + 'T23:59:59').getTime()) return '';
   const col = ANUNCIO_COLORES[a.color] || 'var(--gold)';
-  return '<div class="anuncio" style="--anc:' + col + '">'
+  // `imagen` es opcional: el nombre de un archivo del propio sitio (no una URL de fuera).
+  // Con ella la tarjeta se arma como portada; sin ella, igual que siempre.
+  const img = (a.imagen || '').trim();
+  const portada = img
+    ? '<img class="anuncio-portada" src="' + escapeHTML(img) + '" alt="' + escapeHTML(a.imagenAlt || a.titulo) + '">'
+    : '';
+  return '<div class="anuncio' + (img ? ' con-portada' : '') + '" style="--anc:' + col + '">'
+    + portada
+    + '<div class="' + (img ? 'anuncio-fila' : 'anuncio-fila-suelta') + '">'
     + '<div class="anuncio-ico">' + ico(a.icono, 'currentColor', 24) + '</div>'
     + '<div class="anuncio-body">'
     + (a.kicker ? '<div class="anuncio-kicker">' + escapeHTML(a.kicker) + '</div>' : '')
     + '<div class="anuncio-titulo">' + escapeHTML(a.titulo) + '</div>'
     + '<div class="anuncio-cuerpo">' + escapeHTML(a.cuerpo) + '</div>'
     + miEscaleraHTML()
-    + '</div></div>';
+    + '</div></div></div>';
 }
 
 // ══════════ STATE ══════════

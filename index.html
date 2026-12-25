@@ -1357,7 +1357,7 @@ const MES_ACTUAL = (()=>{
   const L = {ene:'Enero',feb:'Febrero',mar:'Marzo',abr:'Abril',may:'Mayo',jun:'Junio',jul:'Julio',ago:'Agosto',sep:'Septiembre',oct:'Octubre',nov:'Noviembre',dic:'Diciembre'};
   return L[sig] + ' ' + anio;
 })();
-const APP_VERSION = '202612222335'; // se actualiza en cada despliegue — usada para forzar refresco automático
+const APP_VERSION = '202612250248'; // se actualiza en cada despliegue — usada para forzar refresco automático
 
 const BADGES_DEF = [
   {id:'garantia', ico:'target', col:'var(--verde)', name:'Garantía', cond:(p)=> p.maxMonth >= GARANTIA},
@@ -1408,17 +1408,35 @@ function insigniasDe(name){
 // Sale ARRIBA del Home de toda la red, en todos los roles. Para cambiarlo o retirarlo se edita
 // aquí y se despliega; con activo:false desaparece de todas las pantallas sin borrar el texto.
 // color e icono son llaves, no CSS: se traducen abajo, así nunca entra estilo crudo al HTML.
-const ANUNCIO = {
-  activo: true,
-  icono:  'gem',
-  color:  'amber',
-  kicker: 'Primera de la historia',
-  titulo: 'Mar Fernández entra al Club Oro',
-  cuerpo: 'Cerró sus 120 del año y es la primera persona de toda la red en llegar al Club Oro. Empezó el año vendiendo, hoy dirige equipo en Torreón Fresno, y aun así lleva 13 inscripciones propias en diciembre. Nadie más ha pasado de 101. Y el Club 100 sigue creciendo: Andoni Vázquez, Braulio Berdeja y Emilio Cruz están dentro.',
-  imagen: 'anuncio-club-oro.jpg',
-  imagenAlt: 'Felicidades Mar Fernández, Club Oro, 120 inscripciones en el año',
-  hasta:  '2027-01-18',   // después de esta fecha se apaga solo
-};
+// Es una LISTA en orden: se muestra el primero que esté activo y dentro de su ventana de
+// fechas. Así un anuncio puede relevar a otro solo, sin tener que desplegar en medio.
+//   desde — opcional, se enciende ese día a las 00:00
+//   hasta — opcional, se apaga al terminar ese día
+const ANUNCIOS = [
+  {
+    activo: true,
+    icono:  'medal',
+    color:  'mint',
+    kicker: 'Quinta de la red',
+    titulo: 'Karla Tovar entra al Club 100',
+    cuerpo: 'Cerró sus 100 del año y es la primera de Juárez Plutarco en lograrlo. Diciembre le salió enorme: 13 inscripciones en el mes, su segunda mejor marca del año después de las 14 de noviembre. Lo hizo como representante, venta por venta.',
+    imagen: 'anuncio-club100-karla.jpg',
+    imagenAlt: 'Felicidades Karla Tovar, Club 100, 100 inscripciones en el año',
+    hasta:  '2026-12-26',
+  },
+  {
+    activo: true,
+    icono:  'gem',
+    color:  'amber',
+    kicker: 'Lo que dejó el año',
+    titulo: 'El Club 100 de 2026',
+    cuerpo: 'Cinco personas en toda la red pasaron de 100 inscripciones este año, y una pasó de 120. Mar Fernández abrió el Club Oro con 120 desde Torreón Fresno. Detrás van Braulio Berdeja con 105, Andoni Vázquez con 101, y Karla Tovar y Emilio Cruz con 100 cada uno. Cinco oficinas distintas.',
+    imagen: 'anuncio-club100-todos.jpg',
+    imagenAlt: 'El Club 100 de 2026: Mar Fernández, Braulio Berdeja, Andoni Vázquez, Karla Tovar y Emilio Cruz',
+    desde:  '2026-12-27',
+    hasta:  '2027-01-18',
+  },
+];
 const ANUNCIO_COLORES = {
   // OJO: 'gold' es un alias viejo y --gold apunta a --acid, o sea VERDE. Para un acento
   // dorado de verdad (Club Oro) hay que usar 'amber', que sí es ámbar en los dos temas.
@@ -1442,9 +1460,12 @@ function miEscaleraHTML(){
        + (sig.n - total) + '</b> para tu <b>' + sig.name + '</b>.</div>';
 }
 function anuncioHTML(){
-  const a = ANUNCIO;
-  if(!a || !a.activo) return '';
-  if(a.hasta && Date.now() > new Date(a.hasta + 'T23:59:59').getTime()) return '';
+  const ahora = Date.now();
+  const vigente = (x) => x && x.activo
+    && !(x.desde && ahora < new Date(x.desde + 'T00:00:00').getTime())
+    && !(x.hasta && ahora > new Date(x.hasta + 'T23:59:59').getTime());
+  const a = (ANUNCIOS || []).find(vigente);
+  if(!a) return '';
   const col = ANUNCIO_COLORES[a.color] || 'var(--gold)';
   // `imagen` es opcional: el nombre de un archivo del propio sitio (no una URL de fuera).
   // Con ella la tarjeta se arma como portada; sin ella, igual que siempre.
